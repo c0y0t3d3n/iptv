@@ -50,8 +50,7 @@ class Config:
         lineup_cache=(int,86400),
         min_sources=(int,0),
         auto_map=(bool,True),
-        auto_rename=(bool,True),
-        auto_pri=(bool,True),
+        auto_rename=(int,1),
         group_rename=(list,[]),
         groups=(list,[]),
         streams=(list,[]),
@@ -462,24 +461,39 @@ class Data:
                         if g[1]: #if this group selected
                             gs=[s for s in streams_in if s['category_id']==i] #get streams in group
                             if gs:
-                                parts=max((s['name'] for s in gs),key=len).split() #get longest string in list and split to words
-                                #strip prefixes
-                                for i in range(len(parts)):
-                                    p=parts[i]+' '
-                                    if sum(s['name'].startswith(p) for s in gs) > len(gs)/2: #if more than half of the streams start with this pattern
-                                        logging.debug('lineup: autorename %s %s remove prefix %s',url,g[0],p)
-                                        for s in gs: #if a streams starts with part, remove it
-                                            if s['name'].startswith(p):
-                                                s['name']=s['name'][len(p):]
+                                while True:
+                                    repeat=False
+                                    #strip prefixes
+                                    prefixes=set(s['name'].split()[0] for s in gs)
+                                    for p in prefixes: 
+                                        p=p+' '
+                                        if sum(s['name'].startswith(p) for s in gs) >= len(gs)/self.config.auto_rename:
+                                            logging.debug('lineup: autorename %s %s remove prefix %s',url,g[0],p)
+                                            repeat=True
+                                            for s in gs: #if a stream starts with part, remove it
+                                                if s['name'].startswith(p):
+                                                    s['name']=s['name'][len(p):]
+                                    # if any changes made, loop to handle new
+                                    await asyncio.sleep(0)
+                                    if not repeat:
+                                        break
                                 #strip suffixes
-                                for i in range(len(parts)-1,0,-1):
-                                    p=' '+parts[i]
-                                    if sum(s['name'].endswith(p) for s in gs) > len(gs)/2: #if more than half of the streams start with this pattern
-                                        logging.debug('lineup: autorename %s %s remove suffix %s',url,g[0],p)
-                                        for s in gs: #if a streams starts with part, remove it
-                                            if s['name'].endswith(p):
-                                                s['name']=s['name'][:-len(p)]
-                    await asyncio.sleep(0)
+                                while True:
+                                    repeat=False
+                                    suffixes=set(s['name'].split()[-1] for s in gs)
+                                    for p in suffixes:
+                                        p=' '+p
+                                        if sum(s['name'].endswith(p) for s in gs) >= len(gs)/self.config.auto_rename:
+                                            logging.debug('lineup: autorename %s %s remove suffix %s',url,g[0],p)
+                                            repeat=True
+                                            for s in gs: #if a stream ends with part, remove it
+                                                if s['name'].endswith(p):
+                                                    s['name']=s['name'][:-len(p)]
+                                    # if any changes made, loop to handle new
+                                    await asyncio.sleep(0)
+                                    if not repeat:
+                                        break
+                                   
                 #remove and rename streams
                 streams=[]
                 for s in streams_in:

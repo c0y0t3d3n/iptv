@@ -72,12 +72,9 @@ class Tuner:
                             if rc == -9: #stream was killed, do not retry
                                 retry=False
                             logging.warning('stream: %s %s pid %s exited (%s)',request.remote, k, proc.pid, rc)
-                            if self.config.auto_pri:
-                                # drop priority for this source on fail, will be reset on refresh
-                                for sa in self.data.accounts[acct.source]:
-                                    sa.priority+=1
-                            else:
-                                self.data.last_refresh=0 #expire cache if not adjusting priority
+                            # drop priority for this source on fail, will be reset on refresh
+                            for sa in self.data.accounts[acct.source]:
+                                    sa.priority+=self.config.auto_pri
                         except OSError:
                             # only decrement on normal exit. will help skip overloaded cached accounts. 
                             acct.active_conns-=1
@@ -250,6 +247,7 @@ Config.args.update( dict(
         cmd=(str,'ffmpeg -hide_banner -loglevel error -user_agent tuner -i %s -c copy -copyts -f mpegts pipe:1'),
         direct=(bool,0),
         retry=(bool,1),
+        auto_pri=(int,1),
         buffer=(int,1024*1024) #buffer size for streaming
 ))
 
