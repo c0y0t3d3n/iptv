@@ -66,20 +66,21 @@ If you have a large number of accounts for a source, you may not want to probe a
 Options can set on the config tab or environment. A JSON editor button will open a tab to directly edit the config.
 
 `SERVER_IP` and `SERVER_PORT` to set listening IP and port. Defaults to localhost:5004\
+`SERVER_LISTEN_IP` override SERVER_IP when binding listener. Set to 0.0.0.0 for all addresses.\
 `DIRECT=1` will bypass ffmpeg remuxing and redirect clients to the stream URL.\
 `RETRY=0` will disconnect a client on stream failure vs. retrying the source.\
 `TUNER_COUNT=<n>` set the number of tuners reported to Plex.\
 `CACHE=<seconds>` cache account status for the specified number of seconds.\
 `LINEUP_CACHE=<seconds>` cache lineup and XMLTV for the specified number of seconds. Defualt 86400.\
 `AUTO_MAP=0` disable automapping of channels across source lineups by EPG ID.\
-`AUTO_RENAME=0` disable per-group automatic stripping of prefixes/suffixes from channel names.\
-`AUTO_PRI=0` disable auto priority adjust of source on stream failure. Cache will be cleared to force refresh.\
-`MIN_SOURCES=<n>` require a channel have a minimum number of sources to be included in the lineup. 1 will require channels have EPG IDs.\
+`AUTO_RENAME=0` disable per-group automatic stripping of common prefixes/suffixes from channel names. Set to 2 or higher for more aggressive behavior.\
+`AUTO_PRI=0` disable auto priority adjust of source on stream failure.\
+`MIN_SOURCES=<n>` require a channel have a minimum number of sources to be included in the lineup. 1 will require channels have EPG IDs. Also sets minimum required sources to cache lineup.\
 `TIMEOUT=<seconds>` set a timeout on refreshing each account and lineup.\
-`DELAY=<seconds>` add a delay between refreshing each accoumnt.\
+`DELAY=<seconds>` add a delay between refreshing each account.\
 `UPPER=0` disable uppercasing of group and channel names.\
-`LOGLEVEL=<level>` set the logging level. 10=debug, 20=info, 30=warning, 40=error. Must be set in environment.\
-`LOGDEPTH=<n>` retain `n` messages on the log tab.\
+`LOGLEVEL=<level>` set the logging level. 10=debug, 20=info, 30=warning, 40=error.\
+`LOGDEPTH=<n>` retain `n` messages in log queue.\
 `VERBOSE=1` log all requests.\
 `FORMAT=<string>` URL format for requesting a stream from the source. %s substitutions will be host, port, username, passsword, stream ID.\
 `CMD=` will override the command used to fetch and remux the stream. Whatever you use should accept a stream URL as `%s` and pipe to STDOUT.
