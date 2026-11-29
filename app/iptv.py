@@ -191,21 +191,24 @@ class Config:
             self.write()
 
     async def add_account(self,add=None,username=None,password=None):
-        add=add.strip()
-        if not username or not password:
-            add,username,password=parse_url(add)
-        if add:
-            async with self.lock:
-                self.sources.setdefault(add,{'priority':0,'disabled':False,'accounts':[]})['accounts'].append(
-                    {
-                        'username':username,
-                        'password':password
-                    }
-                )
-                logging.info('config: added %s %s %s',add,username,password)
-                #update sources in JSON config and save
-                self.__config['sources']=self.sources.copy()
-                self.write()
+        add=add.splitlines()
+        for a in add:
+            a=a.strip()
+            if not username or not password:
+                a,username,password=parse_url(a)
+            if a:
+                async with self.lock:
+                    self.sources.setdefault(a,{'priority':0,'disabled':False,'accounts':[]})['accounts'].append(
+                        {
+                            'username':username,
+                            'password':password
+                        }
+                    )
+                    logging.info('config: added %s %s %s',a,username,password)
+            username=password=None
+            #update sources in JSON config and save
+            self.__config['sources']=self.sources.copy()
+            self.write()
 
     async def remove_account(self,remove=None,username=None,password=None):
         async with self.lock:

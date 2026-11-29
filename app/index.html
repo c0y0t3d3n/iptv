@@ -108,7 +108,7 @@
                 sources=await fetch('/sources').then((r) => r.json())
                 html=`<datalist id=priority>`
                 html+=`</datalist>\n`
-                html+=`<p><input type=text size=80 id=add><button onclick=addAccount(document.getElementById('add').value)>add</button></p>\n<table><tr><th colspan=4>source/accounts</th><th>priority</th></tr>\n`
+                html+=`<table><tr><th colspan=4>source/accounts</th><th>priority</th></tr>\n`
                 sourcesList=Object.entries(sources)
                 for ([source,source_data] of sourcesList){
                     html+=`<tr><td>`
@@ -130,6 +130,7 @@
                     }
                 }
                 html+=`</table>\n`
+                html+=`<p><textarea cols=80 rows=25 id=add></textarea><br><button onclick=addAccount(document.getElementById('add').value)>add</button></p>`
                 document.getElementById('sources').innerHTML=html
             }
 
