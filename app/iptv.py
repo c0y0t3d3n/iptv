@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit, urljoin, parse_qs
 from io import StringIO, BytesIO
 import xmltv
 import asyncio
-from aiohttp import ClientSession, ClientTimeout  
+from aiohttp import ClientSession, ClientTimeout, ContentTypeError
 
 def upper(s):
     global UPPER
@@ -45,7 +45,6 @@ class Config:
         upper=(bool,True),
         timeout=(int,0),
         delay=(int,0),
-        check=(int,0),
         cache=(int,0),
         lineup_cache=(int,86400),
         min_sources=(int,0),
@@ -160,21 +159,22 @@ class Config:
             accounts={}
             for url,source in self.sources.items():
                 if source.get('disabled'):
-                    logging.debug('config: source %s is disabled',url)
                     continue
-                for account in source.get('accounts',[]):
+                accts=[a for a in source.get('accounts',[]) if 'disabled' not in a]
+                if source.get('check'):
+                    accts=random.sample(accts,min(source['check'],len(accts)))
+                for account in accts:
                     try:
-                        if 'disabled' not in account:
-                            accounts.setdefault(url,[]).append(
-                                Account(username=account['username'],
-                                        password=account['password'],
-                                        priority=source.get('priority',0))
-                            )
+                        accounts.setdefault(url,[]).append(
+                            Account(username=account['username'],
+                                    password=account['password'],
+                                    priority=source.get('priority',0))
+                        )
                     except Exception as e:
                         logging.warning('config: %s on source %s account %s',e,url,account)
         return accounts
 
-    async def update_source(self,update=None,disabled=None,priority=None,username=None,password=None):
+    async def update_source(self,update=None,disabled=None,priority=None,check=None,username=None,password=None):
         # set the disabled flag of an account
         if username:
             return await self.update_account(source=update,username=username,password=password,disabled=disabled)
@@ -185,7 +185,9 @@ class Config:
                 s['disabled']=bool(int(disabled))
             if priority is not None:
                 s['priority']=int(priority)
-            logging.info('config: set %s disabled=%s priority=%s',update,s['disabled'],s['priority'])
+            if check is not None:
+                s['check']=int(check)
+            logging.info('config: set %s disabled=%s priority=%s check=%s',update,s['disabled'],s['priority'],s['check'])
             #update sources in JSON config and save
             self.__config['sources']=self.sources.copy()
             self.write()
@@ -193,22 +195,25 @@ class Config:
     async def add_account(self,add=None,username=None,password=None):
         add=add.splitlines()
         for a in add:
-            a=a.strip()
-            if not username or not password:
-                a,username,password=parse_url(a)
-            if a:
-                async with self.lock:
-                    self.sources.setdefault(a,{'priority':0,'disabled':False,'accounts':[]})['accounts'].append(
-                        {
-                            'username':username,
-                            'password':password
-                        }
-                    )
-                    logging.info('config: added %s %s %s',a,username,password)
+            try:
+                a=a.strip()
+                if not username or not password:
+                    a,username,password=parse_url(a)
+                if a:
+                    async with self.lock:
+                        self.sources.setdefault(a,{'priority':0,'disabled':False,'check':0,'accounts':[]})['accounts'].append(
+                            {
+                                'username':username,
+                                'password':password
+                            }
+                        )
+                        logging.info('config: added %s %s %s',a,username,password)
+            except Exception as e:
+                logging.warning('config: %s parsing %s',e,a)
             username=password=None
             #update sources in JSON config and save
-            self.__config['sources']=self.sources.copy()
-            self.write()
+        self.__config['sources']=self.sources.copy()
+        self.write()
 
     async def remove_account(self,remove=None,username=None,password=None):
         async with self.lock:
@@ -317,7 +322,7 @@ class Data:
         # get server and account info
         info=None
         try:
-            info=await self.xtream_request(url,a,'server_info')
+            info=await self.xtream_request(url,a)
             return Account(
                 a.username, a.password, a.priority, 
                 info['user_info']['active_cons'], 
@@ -327,8 +332,11 @@ class Data:
                 info, url
             )
         except Exception as e:
+            # got a status code, treat as a permanent failure as some sources do this for bad accounts
+            if type(e) is ContentTypeError:
+                info=dict(status=e.status)
             # if account is not valid info will not parse so return 0/0 slots available and raw info
-            logging.warning('refresh: %s checking %s %s %s %s',e,url,a.username,a.password,a.info)
+            logging.warning('refresh: %s checking %s %s %s',e,url,a.username,a.password)
             return Account(a.username,a.password,a.priority,None,None,str(info) if info else str(e),None,info)
             
     async def refresh_accts(self,accounts=None,force_refresh=False):
@@ -340,9 +348,7 @@ class Data:
                     accounts=await self.config.get_accounts()
                 self.accounts={}
                 # check enabled accounts and return map of source to accounts sorted by free slots
-                for url,accts in accounts.items():
-                    if self.config.check:
-                        accts=random.sample(accts,min(self.config.check,len(accts)))
+                for url,accts in accounts.items():          
                     logging.info('refresh: %s',url)
                     for a in accts:
                         ra=await self.check_acct(url,a)

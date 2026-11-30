@@ -106,22 +106,20 @@
 
             async function load_sources() {
                 sources=await fetch('/sources').then((r) => r.json())
-                html=`<datalist id=priority>`
-                html+=`</datalist>\n`
-                html+=`<table><tr><th colspan=4>source/accounts</th><th>priority</th></tr>\n`
+                html=`<table><tr><th colspan=4>source/accounts</th><th>priority</th><th>check</th></tr>\n`
                 sourcesList=Object.entries(sources)
                 for ([source,source_data] of sourcesList){
                     html+=`<tr><td>`
-                    if (source_data.disabled) html+=`<input type=checkbox onchange=updateSource('${source}',${source_data.priority},0)>`
-                    else html+=`<input type=checkbox checked=true onchange=updateSource('${source}',${source_data.priority},1)>`
+                    if (source_data.disabled) html+=`<input type=checkbox onchange=updateSource('${source}',${source_data.priority},0,${source_data.check})>`
+                    else html+=`<input type=checkbox checked=true onchange=updateSource('${source}',${source_data.priority},1,${source_data.check})>`
                     html+=`</td><th colspan=3>${source}</th>`
-                    html+=`<td><select onchange=updateSource('${source}',this.value,${source_data.disabled}?1:0)>`
+                    html+=`<td><select onchange=updateSource('${source}',this.value,${source_data.disabled?1:0},${source_data.check})>`
                     for (i=0; i<sourcesList.length; i++) {
                         html+=`<option value=${i}`
                         if (i==source_data.priority) html+=' selected=true'
                         html+=`>${i}</option>`
                     }
-                    html+=`</select></td></tr>\n`
+                    html+=`</select></td><td><input type=text value=${source_data.check} onchange="updateSource('${source}',${source_data.priority},${source_data.disabled?1:0},this.value)"/></tr>\n`
                     for (a of source_data.accounts) {
                         html+=`<tr><td><button onclick=removeAccount('${source}','${a.username}','${a.password}')>&times;</button></td><td>`
                         if (a.disabled) html+=`<input type=checkbox onchange=updateAccount('${source}','${a.username}','${a.password}',0)>`
@@ -134,13 +132,14 @@
                 document.getElementById('sources').innerHTML=html
             }
 
-            async function updateSource(source,priority,disabled) {
+            async function updateSource(source,priority,disabled,check) {
                 await fetch('/sources',{
                     method:'POST',
                     body: new URLSearchParams({ 
                         update: source, 
                         priority: priority,
-                        disabled: disabled
+                        disabled: disabled,
+                        check: check
                     })
                 })
                 load_sources()
@@ -231,7 +230,7 @@
                         html+=`<tr><td>`
                         html+=`<button onclick="newFilter('rename','${s.GuideName.replaceAll('|','\\|')}=')">=</button>`
                         html+=`<button onclick="newFilter('streams_exclude','${s.GuideName.replaceAll('|','\\|')}')">-</button>&nbsp;`  
-                        for (u of Object.keys(s.sources)) html+=u.split('/')[2].substr(0,1)
+                        for (u of Object.keys(s.sources)) html+=u.split('/')[2].substr(0,1).toUpperCase()
                         html+=`&nbsp;</td><td>`
                         html+=`<a href='${s.URL}'>${s.GuideName}</a></td><td>`    
                         html+=`<button onclick="newFilter('map','${s.GuideName.replaceAll('|','\\|')}=${s.GuideID}')">=</button>&nbsp;`                    
