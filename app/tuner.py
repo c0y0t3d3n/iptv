@@ -242,12 +242,12 @@ Config.args.update( dict(
         server_ip=(str,'localhost'),
         server_listen_ip=(str,''),
         server_port=(int,5004),
-        verbose=(bool,0),
+        verbose=(bool,False),
         tuner_count=(int,4),
         cmd=(str,'ffmpeg -hide_banner -loglevel error -user_agent tuner -i %s -c copy -copyts -f mpegts pipe:1'),
-        direct=(bool,0),
-        retry=(bool,1),
-        auto_pri=(int,1),
+        direct=(bool,False),
+        retry=(bool,False),
+        auto_pri=(int,0),
         buffer=(int,1024*1024) #buffer size for streaming
 ))
 
