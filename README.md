@@ -5,9 +5,9 @@
 * Filters and renames channels to match what the Plex EPG is expecting.
 * Automerges lineups from multiple providers.
 * When a channel is requested, refreshes the status of all accounts and chooses the best available.
+  
 <img width="689" height="427" alt="image" src="https://github.com/user-attachments/assets/5549a052-768b-49bf-9997-609fa6908e33" />
 <img width="712" height="400" alt="image" src="https://github.com/user-attachments/assets/f0d5ccb7-e559-42fa-927c-69e42ba35f1f" />
-
 
 # Getting started
 A `docker-compose.yaml` and `Dockerfile` to build/run a tuner container is included. Make sure you set `SERVER_IP` in `docker-compose.yaml`. Visit `http://SERVER_IP:SERVER_PORT/` for the web UI. On the sources tab is an import field. Paste xtream codes as `URL USERNAME PASSWORD` or a URL and hit 'Add account' to import it.
@@ -56,9 +56,9 @@ Account caching is disabled by default, but should be enabled if you have multip
 Lineups and XMLTV are by default cached for 24 hours (86400 seconds). To change this set `LINEUP_CACHE`. 0 disables lineup and XMLTV caching.
 
 # Source selection
-The priority for each source defaults to 0. Lower number is higher priority and will be preferred unless all accounts for that source are full. If a stream failure occurs and account caching is enabled the failing source will be deprioritized until refresh. To disable this behavior set `AUTO_PRI` to 0
+The priority for each source defaults to 0. Lower number is higher priority and will be preferred unless all accounts for that source are full. If a stream failure occurs and account caching is enabled the failing source can be deprioritized until refresh. To enable set `AUTO_PRI` to 1 or higher to adjust more.
 
-If you have a large number of accounts for a source, you may not want to probe all of them on every rescan. Set `CHECK` to a nonzero number randomly select at most this many accounts per source.
+If you have a large number of accounts for a source, you may not want to probe all of them on every rescan. Set `CHECK` field per source to a nonzero number to randomly select at most this many accounts per source.
 
 # Command line and options
 `app/tuner.py config_file`
@@ -68,13 +68,14 @@ Options can set on the config tab or environment. A JSON editor button will open
 `SERVER_IP` and `SERVER_PORT` to set listening IP and port. Defaults to localhost:5004\
 `SERVER_LISTEN_IP` override SERVER_IP when binding listener. Set to 0.0.0.0 for all addresses.\
 `DIRECT=1` will bypass ffmpeg remuxing and redirect clients to the stream URL.\
-`RETRY=0` will disconnect a client on stream failure vs. retrying the source.\
+`RETRY=1` will keep client connected on stream failure while retrying sources. May cause stream glitches.\
 `TUNER_COUNT=<n>` set the number of tuners reported to Plex.\
 `CACHE=<seconds>` cache account status for the specified number of seconds.\
 `LINEUP_CACHE=<seconds>` cache lineup and XMLTV for the specified number of seconds. Defualt 86400.\
 `AUTO_MAP=0` disable automapping of channels across source lineups by EPG ID.\
-`AUTO_RENAME=0` disable per-group automatic stripping of common prefixes/suffixes from channel names. Set to 2 or higher for more aggressive behavior.\
-`AUTO_PRI=0` disable auto priority adjust of source on stream failure.\
+`AUTO_RENAME=n` enable automatic rename
+to strip common prefixes/suffixes from channel names. 0 will disable, 1 requires all names match, 2 requires 1/2 of names match, etc.\
+`AUTO_PRI=1` enable auto priority adjust of source on stream failure.\
 `MIN_SOURCES=<n>` require a channel have a minimum number of sources to be included in the lineup. 1 will require channels have EPG IDs. Also sets minimum required sources to cache lineup.\
 `TIMEOUT=<seconds>` set a timeout on refreshing each account and lineup.\
 `DELAY=<seconds>` add a delay between refreshing each account.\
