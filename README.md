@@ -56,32 +56,27 @@ Account caching is disabled by default, but should be enabled if you have multip
 Lineups and XMLTV are by default cached for 24 hours (86400 seconds). To change this set `LINEUP_CACHE`. 0 disables lineup and XMLTV caching.
 
 # Source selection
-The priority for each source defaults to 0. Lower number is higher priority and will be preferred unless all accounts for that source are full. If a stream failure occurs and account caching is enabled the failing source can be deprioritized until refresh. To enable set `AUTO_PRI` to 1 or higher to adjust more.
-
-If you have a large number of accounts for a source, you may not want to probe all of them on every rescan. Set `CHECK` field per source to a nonzero number to randomly select at most this many accounts per source.
+The priority for each source defaults to 0. A higher priority source will be preferred unless all accounts for that source are full. As accounts are refrehed, the current number of free slots is saved and used to prefer available accounts. If you have a large number of accounts for a source, you may not want to probe all of them on every refresh. Set the source's `CHECK` field to a nonzero number to select at most that many accounts per source.
 
 # Command line and options
 `app/tuner.py config_file`
 
 Options can set on the config tab or environment. A JSON editor button will open a tab to directly edit the config.
-
 `SERVER_IP` and `SERVER_PORT` to set listening IP and port. Defaults to localhost:5004\
 `SERVER_LISTEN_IP` override SERVER_IP when binding listener. Set to 0.0.0.0 for all addresses.\
-`DIRECT=1` will bypass ffmpeg remuxing and redirect clients to the stream URL.\
-`RETRY=1` will keep client connected on stream failure while retrying sources. May cause stream glitches.\
-`TUNER_COUNT=<n>` set the number of tuners reported to Plex.\
-`CACHE=<seconds>` cache account status for the specified number of seconds.\
-`LINEUP_CACHE=<seconds>` cache lineup and XMLTV for the specified number of seconds. Defualt 86400.\
-`AUTO_MAP=0` disable automapping of channels across source lineups by EPG ID.\
-`AUTO_RENAME=n` enable automatic rename
-to strip common prefixes/suffixes from channel names. 0 will disable, 1 requires all names match, 2 requires 1/2 of names match, etc.\
-`AUTO_PRI=1` enable auto priority adjust of source on stream failure.\
-`MIN_SOURCES=<n>` require a channel have a minimum number of sources to be included in the lineup. 1 will require channels have EPG IDs. Also sets minimum required sources to cache lineup.\
-`TIMEOUT=<seconds>` set a timeout on refreshing each account and lineup.\
-`DELAY=<seconds>` add a delay between refreshing each account.\
-`UPPER=0` disable uppercasing of group and channel names.\
 `LOGLEVEL=<level>` set the logging level. 10=debug, 20=info, 30=warning, 40=error.\
 `LOGDEPTH=<n>` retain `n` messages in log queue.\
-`VERBOSE=1` log all requests.\
-`FORMAT=<string>` URL format for requesting a stream from the source. %s substitutions will be host, port, username, passsword, stream ID.\
-`CMD=` will override the command used to fetch and remux the stream. Whatever you use should accept a stream URL as `%s` and pipe to STDOUT.
+`VERBOSE=1` log all HTTP requests.\
+`TUNER_COUNT=<n>` set the number of tuners reported to Plex.\
+`TIMEOUT=<seconds>` set a connect timeout on refresh of accounts and lineups.\
+`DELAY=<seconds>` add a delay between refreshing each account.\
+`RETRY=n` will retry account refresh up to `n` tiems if sources is not available.\
+`UPPER=0` disable uppercasing of group and channel names.\
+`CACHE=<seconds>` cache account status for the specified number of seconds.\
+`LINEUP_CACHE=<seconds>` cache lineup and XMLTV for the specified number of seconds. Defualt 86400.\
+`AUTO_RENAME=n` enable automatic stripping of prefixes/suffixes from channel names. 0 will disable, 1 requires all names match, 2 requires 1/2 names match, etc.\
+`AUTO_MAP=0` disable automapping of channels across source lineups by EPG ID.\
+`MIN_SOURCES=<n>` require a channel have a minimum number of sources to be included in the lineup. 1 will require channels have EPG IDs.\
+`DIRECT=1` will bypass ffmpeg remuxing and redirect clients to the stream URL.\
+`CMD=` will override the command used to fetch and remux the stream. Should accept a stream URL as `%s` and pipe to STDOUT.\
+`FORMAT=<string>` URL format for requesting a stream from the source. `%s` substitutions will be host, port, username, passsword, stream ID.
