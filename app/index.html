@@ -106,7 +106,7 @@
 
             async function load_sources() {
                 sources=await fetch('/sources').then((r) => r.json())
-                html=`<table><tr><th colspan=4>source/accounts</th><th>priority</th><th>check</th></tr>\n`
+                html=`<table><tr><th colspan=4>source/accounts</th><th>pri/avail</th><th>check</th></tr>\n`
                 sourcesList=Object.entries(sources)
                 for ([source,source_data] of sourcesList){
                     html+=`<tr><td>`
@@ -124,7 +124,7 @@
                         html+=`<tr><td><button onclick=removeAccount('${source}','${a.username}','${a.password}')>&times;</button></td><td>`
                         if (a.disabled) html+=`<input type=checkbox onchange=updateAccount('${source}','${a.username}','${a.password}',0)>`
                         else html+=`<input type=checkbox checked=true onchange=updateAccount('${source}','${a.username}','${a.password}',1)>`
-                        html+=`</td><td>${a.username}</td><td>${a.password}</td></tr>\n`
+                        html+=`</td><td>${a.username}</td><td>${a.password}</td><td>${a.available?a.available:''}</td></tr>`
                     }
                 }
                 html+=`</table>\n`

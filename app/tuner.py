@@ -27,75 +27,72 @@ class Tuner:
         l=await self.data.get_stream(k)
         if l:
             response=None
-            retry=True
-            while retry: #keep client connected on stream failure unless stream was killed
-                try:
-                    #get the first source that can provide this stream
-                    (source,acct)=(await self.data.select_sources(list(l['sources'].keys())))[0]
-                    #format the stream URL
-                    url=self.config.format % (acct.info['server_info']['url'], 
-                            acct.info['server_info']['port'], acct.username, acct.password, 
-                            l['sources'][source])
-                    direct=request.query.get('direct')
-                    if direct is None:
-                        direct=self.config.direct
-                    if direct:
-                        #redirect client to stream
-                        logging.info('stream: %s %s redirected to %s', request.remote, k, url)
-                        return web.Response(status=302,headers={'Location':url})
-                    else:  
-                        if not response:
-                            logging.info('stream: %s %s started'%(request.remote, k))
-                        # remux with ffmpeg
-                        args = self.config.cmd % url
-                        logging.debug('stream: %s %s exec %s', request.remote, k, args)
-                        try:
-                            proc = await asyncio.create_subprocess_exec(*args.split(), stdout=asyncio.subprocess.PIPE, limit=self.config.buffer)
-                            logging.info('stream: %s %s pid %s for %s', request.remote, k, proc.pid, url)
-                            self.procs[proc.pid]=(request.remote,k,args)
-                        except Exception as e:
-                            logging.exception(e)
-                            return response if response else web.Response(status=500,text=str(e))
-                        try:
-                            if not response: #start stream to client, do not do this on retry
-                                response=web.StreamResponse()
-                                await response.prepare(request)
-                            acct.active_conns+=1 #update cached account
-                            while True:
-                                data = await proc.stdout.read(self.config.buffer)
-                                if not data: # cmd exited, source dropped the stream
-                                    break
-                                #logging.debug('stream: %s %s pid %s proxied %s bytes', request.remote, k, proc.pid, len(data))
-                                await response.write(data)
-                            # cmd exited likely source dropped the stream
-                            rc=await proc.wait()
-                            if rc == -9: #stream was killed, do not retry
-                                retry=False
-                            logging.warning('stream: %s %s pid %s exited (%s)',request.remote, k, proc.pid, rc)
-                            # drop priority for this source on fail, will be reset on refresh
-                            for sa in self.data.accounts[acct.source]:
-                                    sa.priority+=self.config.auto_pri
-                        except OSError:
-                            # only decrement on normal exit. will help skip overloaded cached accounts. 
-                            acct.active_conns-=1
-                            logging.debug('stream: %s %s pid %s disconnected',request.remote, k, proc.pid)
-                            retry=False
-                        except Exception as e:
-                            logging.exception(e)
+            sources=list(l['sources'].keys())
+            #get the sources that can provide this stream
+            for (source,acct) in await self.data.refresh(source_list=sources,check_free=True): #keep client connected on stream failure unless stream was killed
+                logging.debug('stream: trying %s %s',source,acct)
+                #format the stream URL
+                url=self.config.format % (acct.info['server_info']['url'], 
+                        acct.info['server_info']['port'], acct.username, acct.password, 
+                        l['sources'][source])
+                direct=request.query.get('direct')
+                if direct is None:
+                    direct=self.config.direct
+                if direct:
+                    #redirect client to stream
+                    logging.info('stream: %s %s redirected to %s', request.remote, k, url)
+                    return web.Response(status=302,headers={'Location':url})
+                else:  
+                    if not response:
+                        logging.info('stream: %s %s started'%(request.remote, k))
+                    # remux with ffmpeg
+                    args = self.config.cmd % url
+                    logging.debug('stream: %s %s exec %s', request.remote, k, args)
+                    try:
+                        proc = await asyncio.create_subprocess_exec(*args.split(), stdout=asyncio.subprocess.PIPE, limit=self.config.buffer)
+                        logging.info('stream: %s %s pid %s for %s', request.remote, k, proc.pid, url)
+                        self.procs[proc.pid]=(request.remote,k,args)
+                    except Exception as e:
+                        #spawn cmd failed
+                        logging.exception(e)
+                        return response if response else web.Response(status=500,text=str(e))
+                    try:
+                        if not response: #start stream to client, do not do this on retry
+                            response=web.StreamResponse()
+                            await response.prepare(request)
+                        acct.in_use+=1 #update cached account
+                        while True:
+                            data = await proc.stdout.read(self.config.buffer)
+                            if not data: # end of stream
+                                break
+                            await response.write(data)
+                        rc=await proc.wait()
+                        logging.warning('stream: %s %s pid %s exited (%s)',request.remote, k, proc.pid, rc)
+                        if rc == -9: #stream was killed, do not retry
+                            break
+                        else: # cmd exited likely source dropped the stream
+                            acct.fail=True
+                    except OSError: #client dropped, this is the normal exit. 
+                        logging.debug('stream: %s %s pid %s disconnected',request.remote, k, proc.pid)
+                        break
+                    except Exception as e:
+                        # we don't know what happened so log it
+                        logging.exception(e)
                         try:
                             proc.kill()
                         except:
                             pass #it gone
+                    finally:
+                        logging.debug('stream: clean up %s %s %s',request.remote,k,proc.pid)
+                        acct.in_use=max(acct.in_use-1,0) #update cached account
                         del self.procs[proc.pid]
-                except Exception as e: #no source available for this stream
-                    logging.debug('stream: %s %s',k,e)
-                    self.data.last_refresh=0 #expire cache if nothing usable
-                    return response if response else web.Response(status=503,text=k)
-                if not self.config.retry:
-                    break
-            logging.info('stream: %s %s stopped', request.remote, k)
-            return response # end streaming request handler if not retrying
-        else:
+            # end request if not retrying
+            if response:
+                logging.info('stream: %s %s stopped', request.remote, k)
+                return response
+            else: # stream could not be started
+                return web.Response(status=503,text=k) 
+        else: # stream key not in lineup
             return web.Response(status=404,text=k)
 
     async def get_discover(self,request):
@@ -246,8 +243,6 @@ Config.args.update( dict(
         tuner_count=(int,4),
         cmd=(str,'ffmpeg -hide_banner -loglevel error -user_agent tuner -i %s -c copy -copyts -f mpegts pipe:1'),
         direct=(bool,False),
-        retry=(bool,False),
-        auto_pri=(int,0),
         buffer=(int,1024*1024) #buffer size for streaming
 ))
 

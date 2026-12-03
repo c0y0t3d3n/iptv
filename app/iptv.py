@@ -45,6 +45,7 @@ class Config:
         upper=(bool,True),
         timeout=(int,0),
         delay=(int,0),
+        retry=(int,0),
         cache=(int,0),
         lineup_cache=(int,86400),
         min_sources=(int,0),
@@ -153,26 +154,24 @@ class Config:
                             logging.info('config: set %s=%s',k,v)
             self.write()
 
-    async def get_accounts(self):
+    async def get_accounts(self,limit=True):
         #return {url:account objects} for enabled sources
         async with self.lock:
             accounts={}
-            for url,source in self.sources.items():
-                if source.get('disabled'):
-                    continue
-                accts=[a for a in source.get('accounts',[]) if 'disabled' not in a]
-                if source.get('check'):
-                    accts=random.sample(accts,min(source['check'],len(accts)))
-                for account in accts:
-                    try:
-                        accounts.setdefault(url,[]).append(
-                            Account(username=account['username'],
-                                    password=account['password'],
-                                    priority=source.get('priority',0))
-                        )
-                    except Exception as e:
-                        logging.warning('config: %s on source %s account %s',e,url,account)
-        return accounts
+            #sort sources by priority when building source:accounts dict
+            for url,source in sorted(self.sources.items(),key=lambda i:i[1].get('priority',0),reverse=True):
+                if not source.get('disabled'):
+                    #first shuffle the accounts, then sort the ones with known free slots first, then limit to the number to check
+                    accts=[a for a in source.get('accounts',[]) if 'disabled' not in a]
+                    random.shuffle(accts)
+                    check=source.get('check')
+                    accts=sorted(accts,key=lambda a:a.get('available',0),reverse=True)[:check if limit and check else None]
+                    for account in accts:
+                        try:
+                            accounts.setdefault(url,[]).append(Account(username=account['username'],password=account['password'],priority=source.get('priority',0)))
+                        except Exception as e:
+                            logging.warning('config: %s on %s account %s',e,account)
+            return accounts
 
     async def update_source(self,update=None,disabled=None,priority=None,check=None,username=None,password=None):
         # set the disabled flag of an account
@@ -186,8 +185,8 @@ class Config:
             if priority is not None:
                 s['priority']=int(priority)
             if check is not None:
-                s['check']=int(check)
-            logging.info('config: set %s disabled=%s priority=%s check=%s',update,s['disabled'],s['priority'],s['check'])
+                s['check']=int(check) if check else 0
+            logging.debug('config: set %s disabled=%s priority=%s check=%s',update,s['disabled'],s['priority'],s['check'])
             #update sources in JSON config and save
             self.__config['sources']=self.sources.copy()
             self.write()
@@ -230,19 +229,23 @@ class Config:
             self.__config['sources']=self.sources.copy()
             self.write()
 
-    async def update_account(self,source=None,username=None,password=None,disabled=None):
+    async def update_account(self,source=None,username=None,password=None,disabled=None,available=None):
         async with self.lock:
-            disabled=int(disabled)
-            a={'username':username,'password':password}
             accounts=self.sources[source]['accounts']
-            #find account and set disabled flag
-            if disabled:
-                accounts[accounts.index(a)]['disabled']=True
-            else:
-                #find account with disabled flag set and unset it
-                a['disabled']=True
-                del accounts[accounts.index(a)]['disabled']
-            logging.info('config: set %s %s %s disabled=%s',source,username,password,disabled)
+            for a in accounts:
+                if a['username']==username and a['password']==password:
+                    if disabled is not None:
+                        #set or clear disabled flag
+                        if int(disabled):
+                            a['disabled']=True
+                            if 'available' in a:
+                                del a['available']
+                        elif 'disabled' in a:
+                            del a['disabled']
+                    if available is not None:
+                        a['available']=available
+                    logging.debug('config: set %s %s %s disabled=%s available=%s',source,username,password,disabled,available)
+                    break
             self.__config['sources']=self.sources.copy()
             self.write()
 
@@ -251,7 +254,6 @@ class Config:
         # call reload() after writing to read and apply the changes
         with open(self.config_file,'w') as f:
             json.dump(self.__config,f,indent=4)
-            logging.debug('config: wrote %s',self.config_file)
 
 
 class Account:
@@ -259,28 +261,30 @@ class Account:
     def __init__(self,username,password,priority=0,active_conns=0,max_conns=0,status=None,expires=None,info={},source=None,disabled=False):
         self.username=username
         self.password=password
-        self.priority=int(priority) if priority else 0
+        self.priority=priority
         self.active_conns=int(active_conns) if active_conns else 0
         self.max_conns=int(max_conns) if max_conns else 0
         self.status=status
         self.expires=datetime.fromtimestamp(int(expires)) if expires else None
         self.info=info
         self.source=source
+        self.in_use=0
+        self.fail=False
 
     def active(self):
         return str(self.status).lower()=='active'
 
     def available(self):
-        return self.max_conns-self.active_conns
+        return 0 if self.fail else self.max_conns-(self.active_conns+self.in_use)
 
     def data(self):
         return dict(
             username=self.username,
             password=self.password,
             priority=self.priority,
-            active_conns=self.active_conns,
+            active_conns=self.active_conns+self.in_use,
             max_conns=self.max_conns,
-            status=self.status,
+            status='failed' if self.fail else 'in use' if self.in_use else self.status.lower(),
             expires=str(self.expires),
             info=self.info,
             source=self.source
@@ -323,8 +327,9 @@ class Data:
         info=None
         try:
             info=await self.xtream_request(url,a)
+            await asyncio.sleep(self.config.delay)
             return Account(
-                a.username, a.password, a.priority, 
+                a.username, a.password, a.priority,
                 info['user_info']['active_cons'], 
                 info['user_info']['max_connections'], 
                 info['user_info']['status'], 
@@ -339,52 +344,55 @@ class Data:
             logging.warning('refresh: %s checking %s %s %s',e,url,a.username,a.password)
             return Account(a.username,a.password,a.priority,None,None,str(info) if info else str(e),None,info)
             
-    async def refresh_accts(self,accounts=None,force_refresh=False):
-        #refresh status of accounts from source if not cached
+    async def refresh(self,accounts=None,force_refresh=False,source_list=None,check_free=False,limit=True,num_accounts=None):
+        #refresh status of accounts from source (or passed in accounts) if not cached (or force_refresh=True)
+        #if limit=False, ignore check limit per source
+        #return (source,account) tuples (limited to sources in source_list if set)
+        #accounts will be excluded if not active and excluded if no free slots and check_free=True
         async with self.accounts_lock:
-            if force_refresh or not self.last_refresh or self.last_refresh + self.config.cache < time.time():
-                self.last_refresh=0
-                if accounts is None: #if no list passed use config accounts
-                    accounts=await self.config.get_accounts()
-                self.accounts={}
-                # check enabled accounts and return map of source to accounts sorted by free slots
-                for url,accts in accounts.items():          
-                    logging.info('refresh: %s',url)
-                    for a in accts:
-                        ra=await self.check_acct(url,a)
-                        logging.debug('refresh: %s',ra.info)
-                        self.accounts.setdefault(url,[]).append(ra)
-                        if ra.info and not ra.active(): #account was fetched and is not active, disable it.
-                            await self.config.update_account(source=url,username=a.username,password=a.password,disabled=True)
-                self.last_refresh=time.time()
-            else:
-                logging.debug('refresh: accounts cached for %ss',int(self.config.cache+self.last_refresh-time.time()))
-            #always sort accounts to put active most free slots first (may change while cached)
-            for accts in self.accounts.values():
-                accts.sort(key=lambda a:(a.active(), a.available()), reverse=True)
-            return self.accounts
-
-    async def select_sources(self,source_list=None,check_free=True,force_refresh=False):
-        # return list of url, acct by highest priority and most free slots (if url in source list)
-        # first account per source will be most free slots, so filter to sources with any active accouhts and optinally any free slots
-        # then sort by priority,-available to prefer highest priority sources even if less free slots
-        retry=False
-        while True:
-            await self.refresh_accts(force_refresh=retry or force_refresh)
-            sources=sorted(
-                    ( (url,accts[0]) for url,accts in self.accounts.items() \
-                        if (not source_list or url in source_list) \
-                        and accts[0].active() \
-                        and (not check_free or accts[0].available() > 0) ),
-                    key=lambda sa:(sa[1].priority,-sa[1].available())
-                )
-            logging.debug('select: %s',sources)
-            if not sources:
-                log=logging.error if retry else logging.warning
-                log('select: %s unavailable%s',','.join(source_list) if source_list else 'all sources',', retrying' if not retry else '')
-            if sources or retry:
-                break
-            retry=True #try again and force refresh
+            retry=0
+            while retry <= self.config.retry:
+                sources=[]
+                if force_refresh or not self.last_refresh or self.last_refresh + self.config.cache < time.time():
+                    self.last_refresh=0
+                    if accounts is None: #if no list passed use config accounts
+                        accounts=await self.config.get_accounts(limit=limit)
+                    self.accounts={}
+                    # check enabled accounts and return map of source to accounts sorted by free slots
+                    for url,accts in accounts.items():
+                        logging.info('refresh: %s',url)
+                        for a in accts:
+                            ra=await self.check_acct(url,a)
+                            logging.debug('refresh: %s',ra.info)
+                            self.accounts.setdefault(url,[]).append(ra)
+                            if ra.info: #account info was fetched (did not timeout)
+                                if not ra.active(): #accountis not active, disable it.
+                                    await self.config.update_account(source=url,username=random.username,password=ra.password,disabled=True)
+                                else: #save slots available for future selection preference
+                                    await self.config.update_account(source=url,username=ra.username,password=ra.password,available=ra.available())
+                    self.last_refresh=time.time()
+                else:
+                    logging.debug('refresh: accounts cached for %ss',int(self.config.cache+self.last_refresh-time.time()))
+                #always sort accounts to put active most free slots first (may change while cached)
+                for accts in self.accounts.values():
+                    accts.sort(key=lambda a:(a.active(), a.available()), reverse=True)
+                # return list of url, acct by highest priority and most free slots (if url in source list)
+                # sources will be sorted by priority, accounts will be sorted by most avaialble
+                for url,accts in self.accounts.items():
+                    if source_list and url not in source_list:
+                        continue
+                    # select accounts that are available and have free slots if check_free
+                    sources.extend([(url,a) for a in accts if a.active() and not check_free or a.available()>0][:num_accounts])
+                if not sources:
+                    logging.warning('select: no sources available')
+                else:
+                    #sort final list by highest pri, most available
+                    sources.sort(key=lambda i:(i[1].priority,i[1].available()),reverse=True)
+                    for (url,a) in sources:
+                        logging.debug('select: %s %s',url,a.data())
+                    break
+                force_refresh=True      
+            retry+=1  
         return sources        
 
     async def fetch_lineup(self,selected_sources):
@@ -694,7 +702,7 @@ class Data:
                 self.groups_cache={}
                 self.streams_cache={}
                 #get lineups
-                fetched = await self.fetch_lineup(await self.select_sources(check_free=False,force_refresh=force_rescan))
+                fetched = await self.fetch_lineup(await self.refresh(force_refresh=force_rescan,num_accounts=1))
                 #did we fetch the minimum sources? 
                 if fetched and len(fetched) >= self.config.min_sources:
                     self.last_rescan=time.time()
@@ -709,7 +717,7 @@ class Data:
         if get_xmltv:
             async with self.xmltv_lock:
                 if not self.xmltv_cache:
-                    await self.fetch_xmltv(await self.select_sources(check_free=False))
+                    await self.fetch_xmltv(await self.refresh(num_accounts=1))
                 return await self.build_xmltv()
         else:
             return dict(
@@ -727,8 +735,7 @@ async def main(arg,m3u=None,xml=None):
     r=parse_url(arg)
     if r: #check account, generate M3U and XMLTV for it
         url,a=r[0],Account(r[1],r[2])
-        await data.refresh_accts({url:[a]})
-        a=data.accounts[url][0]
+        (url,a)=(await data.refresh({url:[a]}))[0]
         print (url,' '.join(str(s) for s in list(a.data().values())[:-2])) #strip off info and source
         if m3u:
             if not config.streams:
@@ -746,12 +753,11 @@ async def main(arg,m3u=None,xml=None):
         await config.reload()
         config.check=0
         data=Data(config)
-        await data.refresh_accts()
-        for url,accounts in data.accounts.items():
-            for a in accounts:
-                print (url,' '.join(str(s) for s in list(a.data().values())[:-2])) #strip off info and source
-                if not a.active():
-                    await config.remove_account(url,a.username,a.password)
+        sources=await data.refresh(limit=False)
+        for url,a in sources:
+            print (url,' '.join(str(s) for s in list(a.data().values())[:-2])) #strip off info and source
+            if not a.active():
+                await config.remove_account(url,a.username,a.password)
 
 if __name__ == '__main__':
     asyncio.run(main(*sys.argv[1:]))
