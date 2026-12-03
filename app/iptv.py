@@ -216,15 +216,12 @@ class Config:
 
     async def remove_account(self,remove=None,username=None,password=None):
         async with self.lock:
-            a={'username':username,'password':password}
             accounts=self.sources[remove]['accounts']
-            #account may be disabled, if not found try with disabled flag set
-            try:
-                accounts.remove(a)
-            except ValueError:
-                a['disabled']=True
-                accounts.remove(a)
-            logging.info('config: removed %s %s %s',remove,username,password)
+            for i,a in enumerate(accounts):
+                if a['username']==username and a['password']==password:
+                    accounts.pop(i)
+                    logging.info('config: removed %s %s %s',remove,username,password)
+                    break
             #update sources in JSON config and save
             self.__config['sources']=self.sources.copy()
             self.write()
