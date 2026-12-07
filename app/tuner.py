@@ -29,11 +29,13 @@ class Tuner:
             response=None
             sources=list(l['sources'].keys())
             #get the sources that can provide this stream
-            for (source,acct) in await self.data.refresh(source_list=sources,check_free=True): #keep client connected on stream failure unless stream was killed
-                logging.debug('stream: trying %s %s',source,acct)
+            for (source,account) in await self.data.refresh(source_list=sources,check_free=True):
+                if not account.available(): # check if account has failed or in use since last refresh
+                    continue
+                logging.debug('stream: %s %s using %s %s',request.remote,k,source,account)
                 #format the stream URL
-                url=self.config.format % (acct.info['server_info']['url'], 
-                        acct.info['server_info']['port'], acct.username, acct.password, 
+                url=self.config.format % (account.info['server_info']['url'], 
+                        account.info['server_info']['port'], account.username, account.password, 
                         l['sources'][source])
                 direct=request.query.get('direct')
                 if direct is None:
@@ -60,7 +62,7 @@ class Tuner:
                         if not response: #start stream to client, do not do this on retry
                             response=web.StreamResponse()
                             await response.prepare(request)
-                        acct.in_use+=1 #update cached account
+                        account.in_use+=1 #update cached account
                         while True:
                             data = await proc.stdout.read(self.config.buffer)
                             if not data: # end of stream
@@ -70,8 +72,8 @@ class Tuner:
                         logging.warning('stream: %s %s pid %s exited (%s)',request.remote, k, proc.pid, rc)
                         if rc == -9: #stream was killed, do not retry
                             break
-                        else: # cmd exited likely source dropped the stream
-                            acct.fail=True
+                        else: # source dropped the stream, keep client connected
+                            account.fail=True
                     except OSError: #client dropped, this is the normal exit. 
                         logging.debug('stream: %s %s pid %s disconnected',request.remote, k, proc.pid)
                         break
@@ -84,7 +86,7 @@ class Tuner:
                             pass #it gone
                     finally:
                         logging.debug('stream: clean up %s %s %s',request.remote,k,proc.pid)
-                        acct.in_use=max(acct.in_use-1,0) #update cached account
+                        account.in_use=max(account.in_use-1,0) #update cached account
                         del self.procs[proc.pid]
             # end request if not retrying
             if response:

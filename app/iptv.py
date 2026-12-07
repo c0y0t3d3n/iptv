@@ -272,7 +272,7 @@ class Account:
         return str(self.status).lower()=='active'
 
     def available(self):
-        return 0 if self.fail else self.max_conns-(self.active_conns+self.in_use)
+        return max(0,0 if self.fail else self.max_conns-(self.active_conns+self.in_use))
 
     def data(self):
         return dict(
