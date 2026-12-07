@@ -341,11 +341,12 @@ class Data:
             logging.warning('refresh: %s checking %s %s %s',e,url,a.username,a.password)
             return Account(a.username,a.password,a.priority,None,None,str(info) if info else str(e),None,info)
             
-    async def refresh(self,accounts=None,force_refresh=False,source_list=None,check_free=False,limit=True,num_accounts=None):
-        #refresh status of accounts from source (or passed in accounts) if not cached (or force_refresh=True)
-        #if limit=False, ignore check limit per source
+    async def refresh(self,accounts=None,force_refresh=False,source_list=None,check_free=False,limit=True,num_accounts=1):
+        #refresh status of accounts in config (or passed in accounts) if not cached (or force_refresh=True)
+        #if limit=False, ignore limit to check per source
         #return (source,account) tuples (limited to sources in source_list if set)
-        #accounts will be excluded if not active and excluded if no free slots and check_free=True
+        #accounts will be excluded if not active, and excluded if no free slots and check_free=True
+        #returns num_accounts per source, set to None for all
         async with self.accounts_lock:
             retry=0
             while retry <= self.config.retry:
@@ -364,7 +365,7 @@ class Data:
                             self.accounts.setdefault(url,[]).append(ra)
                             if ra.info: #account info was fetched (did not timeout)
                                 if not ra.active(): #accountis not active, disable it.
-                                    await self.config.update_account(source=url,username=random.username,password=ra.password,disabled=True)
+                                    await self.config.update_account(source=url,username=ra.username,password=ra.password,disabled=True)
                                 else: #save slots available for future selection preference
                                     await self.config.update_account(source=url,username=ra.username,password=ra.password,available=ra.available())
                     self.last_refresh=time.time()
@@ -699,7 +700,7 @@ class Data:
                 self.groups_cache={}
                 self.streams_cache={}
                 #get lineups
-                fetched = await self.fetch_lineup(await self.refresh(force_refresh=force_rescan,num_accounts=1))
+                fetched = await self.fetch_lineup(await self.refresh(force_refresh=force_rescan))
                 #did we fetch the minimum sources? 
                 if fetched and len(fetched) >= self.config.min_sources:
                     self.last_rescan=time.time()
@@ -714,7 +715,7 @@ class Data:
         if get_xmltv:
             async with self.xmltv_lock:
                 if not self.xmltv_cache:
-                    await self.fetch_xmltv(await self.refresh(num_accounts=1))
+                    await self.fetch_xmltv(await self.refresh())
                 return await self.build_xmltv()
         else:
             return dict(

@@ -29,10 +29,14 @@ class Tuner:
             response=None
             sources=list(l['sources'].keys())
             #get the sources that can provide this stream
-            for (source,account) in await self.data.refresh(source_list=sources,check_free=True):
-                if not account.available(): # check if account has failed or in use since last refresh
-                    continue
-                logging.debug('stream: %s %s using %s %s',request.remote,k,source,account)
+            while True:
+                try:
+                    # use fist source, will be the most available
+                    (source,account)=(await self.data.refresh(source_list=sources,check_free=True))[0]
+                    logging.debug('stream: %s %s using %s %s',request.remote,k,source,account)
+                except: # no sources returned 
+                    logging.error('stream: %s no source for %s',request.remote,k)
+                    break
                 #format the stream URL
                 url=self.config.format % (account.info['server_info']['url'], 
                         account.info['server_info']['port'], account.username, account.password, 
