@@ -84,12 +84,12 @@ class Tuner:
                     except Exception as e:
                         # we don't know what happened so log it
                         logging.exception(e)
+                    finally:
+                        logging.debug('stream: clean up %s %s %s',request.remote,k,proc.pid)
                         try:
                             proc.kill()
                         except:
                             pass #it gone
-                    finally:
-                        logging.debug('stream: clean up %s %s %s',request.remote,k,proc.pid)
                         account.in_use=max(account.in_use-1,0) #update cached account
                         del self.procs[proc.pid]
             # end request if not retrying
