@@ -26,10 +26,11 @@ class Tuner:
         logging.debug('stream: %s request %s'%(request.remote, k))
         l=await self.data.get_stream(k)
         if l:
+            retry=0
             response=None
             sources=list(l['sources'].keys())
             #get the sources that can provide this stream
-            while True:
+            while retry <= self.config.retry:
                 try:
                     # use fist source, will be the most available
                     (source,account)=(await self.data.refresh(source_list=sources,check_free=True))[0]
@@ -76,14 +77,17 @@ class Tuner:
                         logging.warning('stream: %s %s pid %s exited (%s)',request.remote, k, proc.pid, rc)
                         if rc == -9: #stream was killed, do not retry
                             break
-                        else: # source dropped the stream, keep client connected
-                            account.fail=True
+                        else: # source dropped or did not start the stream, keep client connected
+                            account.fail=True # fail this account (may be full) and try another
+                            if rc: # failure starting stream, source may be down
+                                retry += 1 #limit retries
                     except OSError: #client dropped, this is the normal exit. 
                         logging.debug('stream: %s %s pid %s disconnected',request.remote, k, proc.pid)
                         break
                     except Exception as e:
-                        # we don't know what happened so log it
+                        # we don't know what happened so log it and limit retries
                         logging.exception(e)
+                        retry += 1
                     finally:
                         logging.debug('stream: clean up %s %s %s',request.remote,k,proc.pid)
                         try:
