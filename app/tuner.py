@@ -253,9 +253,22 @@ Config.args.update( dict(
         tuner_count=(int,4),
         cmd=(str,'ffmpeg -hide_banner -loglevel error -user_agent tuner -i %s -c copy -copyts -f mpegts pipe:1'),
         direct=(bool,False),
-        buffer=(int,1024*1024) #buffer size for streaming
+        buffer=(int,1024*1024), #buffer size for streaming
+        auto_recache=(bool,False)
 ))
 
+auto_refresh_lock=asyncio.Lock()
+async def auto_refresh_timer(config,data):
+    while True:
+        if config.auto_recache and config.sources:
+            async with auto_refresh_lock:
+                if config.lineup_cache and (not data.last_rescan or data.last_rescan + config.lineup_cache < time.time()):
+                    logging.info('auto rescan')
+                    await data.rescan()
+                if config.cache and (not data.last_refresh or data.last_refresh + data.config.cache < time.time()):
+                    logging.info('auto refresh')
+                    await data.refresh()
+        await asyncio.sleep(1)
 
 async def setup(config_file=None):
     global LOGQ
@@ -275,8 +288,12 @@ async def setup(config_file=None):
     return config,data
 
 def main(*args):
-    # setup app
+    loop=asyncio.new_event_loop()
+    # setup config and data
     config,data=asyncio.run(setup(*args))
+    # setup background refresh loop
+    loop.create_task(auto_refresh_timer(config,data))
+    # setup app
     tuner = Tuner(config,data)
     app = web.Application() 
     app.add_routes(tuner.routes())
@@ -284,8 +301,8 @@ def main(*args):
     web.run_app(app,
                 host=config.server_listen_ip if config.server_listen_ip else config.server_ip, 
                 port=config.server_port, 
-                access_log=logging.getLogger('aiohttp.access') if config.verbose else None
-                )
-
+                access_log=logging.getLogger('aiohttp.access') if config.verbose else None,
+                loop=loop
+            )
 if __name__ == '__main__':
     main(*sys.argv[1:])
