@@ -79,4 +79,5 @@ Options can set on the config tab or environment. A JSON editor button will open
 `MIN_SOURCES=<n>` require a channel have a minimum number of sources to be included in the lineup. 1 will require channels have EPG IDs.\
 `DIRECT=1` will bypass ffmpeg remuxing and redirect clients to the stream URL.\
 `CMD=` will override the command used to fetch and remux the stream. Should accept a stream URL as `%s` and pipe to STDOUT.\
-`FORMAT=<string>` URL format for requesting a stream from the source. `%s` substitutions will be host, port, username, passsword, stream ID.
+`FORMAT=<string>` URL format for requesting a stream from the source. `%s` substitutions will be host, port, username, passsword, stream ID.\
+`AUTO_RECACHE=1` will enable background refresh/rescan at startup and when caches expire. If caching fails, auto recache will be paused until a successful triggered refresh/rescan.
