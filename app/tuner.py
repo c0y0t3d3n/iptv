@@ -74,7 +74,7 @@ class Tuner:
                                 break
                             await response.write(data)
                         rc=await proc.wait()
-                        logging.warning('stream: %s %s pid %s exited (%s)',request.remote, k, proc.pid, rc)
+                        logging.warning('stream: %s %s pid %s exited with %s (retry %s)',request.remote, k, proc.pid, rc, retry)
                         if rc == -9: #stream was killed, do not retry
                             break
                         else: # source dropped or did not start the stream, keep client connected
@@ -257,15 +257,20 @@ Config.args.update( dict(
         auto_recache=(bool,False)
 ))
 
-auto_refresh_lock=asyncio.Lock()
-async def auto_refresh_timer(config,data):
+auto_recache_lock=asyncio.Lock()
+async def timer(config,data):
+    # auto recache disabled if last=0 so set to 1 for initial caching
+    if config.lineup_cache:
+        data.last_rescan=1
+    if config.cache:
+        data.last_refresh=1
     while True:
         if config.auto_recache and config.sources:
-            async with auto_refresh_lock:
-                if config.lineup_cache and (not data.last_rescan or data.last_rescan + config.lineup_cache < time.time()):
+            async with auto_recache_lock:
+                if config.lineup_cache and data.last_rescan and data.last_rescan + config.lineup_cache < time.time():
                     logging.info('auto rescan')
                     await data.rescan()
-                if config.cache and (not data.last_refresh or data.last_refresh + data.config.cache < time.time()):
+                if config.cache and data.last_refresh and data.last_refresh + data.config.cache < time.time():
                     logging.info('auto refresh')
                     await data.refresh()
         await asyncio.sleep(1)
@@ -292,7 +297,7 @@ def main(*args):
     # setup config and data
     config,data=asyncio.run(setup(*args))
     # setup background refresh loop
-    loop.create_task(auto_refresh_timer(config,data))
+    loop.create_task(timer(config,data))
     # setup app
     tuner = Tuner(config,data)
     app = web.Application() 

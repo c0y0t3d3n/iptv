@@ -382,17 +382,17 @@ class Data:
                     # select accounts that are available and have free slots if check_free
                     sources.extend([(url,a) for a in accts if a.active() and not check_free or a.available()>0][:num_accounts])
                 if not sources:
-                    logging.warning('select: no sources available')
+                    logging.warning('select: no sources available (retry %s)',retry)
                 else:
                     #sort final list by highest pri, most available
                     sources.sort(key=lambda i:(i[1].priority,i[1].available()),reverse=True)
                     for (url,a) in sources:
                         logging.debug('select: %s %s',url,a.data())
                     break
-                force_refresh=True      
-            retry+=1  
-        return sources        
-
+                #flush cache on retry
+                self.last_refresh=0
+                retry+=1  
+        return sources
     async def fetch_lineup(self,selected_sources):
         # fetch a lineup from each source, filter/modify channel names, and merge linueps
         self.groups_cache={}
