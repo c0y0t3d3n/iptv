@@ -300,6 +300,7 @@ class Data:
         self.xmltv_cache=None
         self.accounts_lock=asyncio.Lock()
         self.lineup_lock=asyncio.Lock()
+        self.xmltv_lock=asyncio.Lock()
         self.accounts={}
         self.lineup={}
         self.streams_cache={}
@@ -716,7 +717,8 @@ class Data:
             lineup = await self.build_lineup()
         #get xmltv if requested
         if get_xmltv:
-            return await self.get_xmltv(await self.refresh())
+            async with self.xmltv_lock:
+                return await self.get_xmltv(await self.refresh())
         else:
             return dict(
                 lineup=lineup,
