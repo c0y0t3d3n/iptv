@@ -300,7 +300,6 @@ class Data:
         self.xmltv_cache=None
         self.accounts_lock=asyncio.Lock()
         self.lineup_lock=asyncio.Lock()
-        self.xmltv_lock=asyncio.Lock()
         self.accounts={}
         self.lineup={}
         self.streams_cache={}
@@ -393,6 +392,7 @@ class Data:
                 self.last_refresh=0
                 retry+=1  
         return sources
+
     async def fetch_lineup(self,selected_sources):
         # fetch a lineup from each source, filter/modify channel names, and merge linueps
         self.groups_cache={}
@@ -627,60 +627,63 @@ class Data:
         async with self.lineup_lock:
             return self.lineup.get(k)
 
-    async def fetch_xmltv(self,selected_sources):
-        #fetch and cache xmltv data from each source
-        self.xmltv_cache={'data':{},'channels':{},'programs':{}}
-        for (url,a) in selected_sources:
-            logging.info('xmltv: fetch from %s',url)
-            try:
-                xmlin=StringIO(await self.xtream_request(url,a,path='xmltv.php',raw=True))
-                xmlin.seek(0)
-                self.xmltv_cache['data'].update(xmltv.read_data(xmlin).items())
-                n=0
-                xmlin.seek(0)
-                for c in xmltv.read_channels(xmlin):
-                    if c['id']:
-                        c['id'] = c['id'].lower()
-                        self.xmltv_cache['channels'][c['id']]=c
-                        n+=1
-                        await asyncio.sleep(0)
-                logging.debug('xmltv: fetched %s channels from %s'%(n,url))
-                n=0
-                xmlin.seek(0)
-                for p in xmltv.read_programmes(xmlin):
-                    if p['channel']:
-                        p['channel'] = p['channel'].lower()
-                        self.xmltv_cache['programs'].setdefault(p['channel'],{})[p['start']]=p
-                        n+=1
-                        await asyncio.sleep(0)
-                logging.debug('xmltv: fetched %s programs from %s'%(n,url))
-            except Exception as e:
-                logging.warning('xmltv: %s for %s %s %s',e,url,a.username,a.password)
-            
-    async def build_xmltv(self):
-        #build XMLTV for channels in lineup
-        async with self.lineup_lock:
-            ids=set(l['GuideID'] for l in self.lineup.values()) #EPG ID of channels in lineup
-        writer=xmltv.Writer(**dict((k.replace('-','_'),v) for k,v in self.xmltv_cache['data'].items()))
-        #filter to lineup channels
-        nc=np=0
-        for i in ids:
-            c=self.xmltv_cache['channels'].get(i)
-            if c:
-                nc+=1
-                writer.addChannel(c)
-                #add programs for lineup channels
-                for p in self.xmltv_cache['programs'].get(i,{}).values():
-                    np+=1
-                    writer.addProgramme(p)
-                await asyncio.sleep(0)
+    async def get_xmltv(self,selected_sources):
+        #fetch source XMLTV and build XMLTV for channels in lineup
+        if not self.xmltv_cache:
+            async with self.lineup_lock:
+                ids=set(l['GuideID'] for l in self.lineup.values()) #EPG ID of channels in lineup
+            self.xmltv_cache=dict(channels=[],programs=[])
+            channels_out=set()
+            np=sp=0
+            for (url,a) in selected_sources:
+                logging.info('xmltv: fetch from %s',url)
+                channels_in=set()
+                try:
+                    xmlin=StringIO(await self.xtream_request(url,a,path='xmltv.php',raw=True))
+                    # add channels in lineup that have not already been added 
+                    n=sc=0
+                    xmlin.seek(0)
+                    for c in xmltv.read_channels(xmlin):
+                        if c['id']:
+                            c['id'] = c['id'].lower()
+                            n+=1
+                            #only add channes not already added
+                            if c['id'] in ids and c['id'] not in channels_out and c['id'] not in channels_in:
+                                channels_in.add(c['id'])
+                                self.xmltv_cache['channels'].append(c)
+                                sc+=1
+                            await asyncio.sleep(0)
+                    logging.debug('xmltv: fetched %s channels from %s, added %s channels'%(n,url,sc))
+                    n=sp=0
+                    xmlin.seek(0)
+                    for p in xmltv.read_programmes(xmlin):
+                        if p['channel']:
+                            p['channel'] = p['channel'].lower()
+                            n+=1
+                            #if selected above add programs
+                            if p['channel'] in channels_in:
+                                self.xmltv_cache['programs'].append(p)
+                                sp+=1
+                            await asyncio.sleep(0)
+                    logging.debug('xmltv: fetched %s programs from %s, added %s programs'%(n,url,sp))
+                    del xmlin
+                except Exception as e:
+                    logging.warning('xmltv: %s for %s %s %s',e,url,a.username,a.password)
+                #add the channels we fetched from this source
+                channels_out.update(channels_in)
+                np+=sp
         #generate XML
-        xmlout=BytesIO()
-        writer.write(xmlout)
-        await asyncio.sleep(0)
-        xmlout.seek(0)
-        logging.debug('xmltv: %s channels, %s programs',nc,np)
-        return xmlout.read().decode()
+        if self.xmltv_cache:
+            logging.debug('xmltv: %s channels, %s programs',len(self.xmltv_cache['channels']),len(self.xmltv_cache['programs']))
+            writer=xmltv.Writer()
+            for c in self.xmltv_cache['channels']:
+                writer.addChannel(c)
+            for p in self.xmltv_cache['programs']:
+                writer.addProgramme(p)
+            xmlout=BytesIO()
+            writer.write(xmlout)
+            xmlout.seek(0)
+            return xmlout.read().decode()
 
     async def build_m3u(self,lineup):
         # build a playlist from lineup
@@ -713,10 +716,7 @@ class Data:
             lineup = await self.build_lineup()
         #get xmltv if requested
         if get_xmltv:
-            async with self.xmltv_lock:
-                if not self.xmltv_cache:
-                    await self.fetch_xmltv(await self.refresh())
-                return await self.build_xmltv()
+            return await self.get_xmltv(await self.refresh())
         else:
             return dict(
                 lineup=lineup,
