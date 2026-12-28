@@ -265,23 +265,22 @@ class Account:
         self.expires=datetime.fromtimestamp(int(expires)) if expires else None
         self.info=info
         self.source=source
-        self.in_use=0
         self.fail=False
 
     def active(self):
         return str(self.status).lower()=='active'
 
     def available(self):
-        return max(0,0 if self.fail else self.max_conns-(self.active_conns+self.in_use))
+        return max(0,0 if self.fail else self.max_conns-self.active_conns)
 
     def data(self):
         return dict(
             username=self.username,
             password=self.password,
             priority=self.priority,
-            active_conns=self.active_conns+self.in_use,
+            active_conns=self.active_conns,
             max_conns=self.max_conns,
-            status='failed' if self.fail else 'in use' if self.in_use else self.status.lower(),
+            status='failed' if self.fail else self.status.lower(),
             expires=str(self.expires),
             info=self.info,
             source=self.source

@@ -67,7 +67,7 @@ class Tuner:
                         if not response: #start stream to client, do not do this on retry
                             response=web.StreamResponse()
                             await response.prepare(request)
-                        account.in_use+=1 #update cached account
+                        account.active_conns+=1 #update cached account
                         while True:
                             data = await proc.stdout.read(self.config.buffer)
                             if not data: # end of stream
@@ -94,7 +94,7 @@ class Tuner:
                             proc.kill()
                         except:
                             pass #it gone
-                        account.in_use=max(account.in_use-1,0) #update cached account
+                        account.active_conns=max(account.active_conns-1,0) #update cached account
                         del self.procs[proc.pid]
             # end request if not retrying
             if response:
@@ -156,7 +156,9 @@ class Tuner:
             'lineup_nstreams':len(self.data.lineup) if self.data.lineup else 0,
             'lineup_cached':max(0,int(self.config.lineup_cache+self.data.last_rescan-time.time())),
             'xmltv_channels':len(self.data.xmltv_cache['channels']) if self.data.xmltv_cache else 0,
-            'xmltv_programs': len(self.data.xmltv_cache['programs']) if self.data.xmltv_cache else 0
+            'xmltv_programs': len(
+                
+                self.data.xmltv_cache['programs']) if self.data.xmltv_cache else 0
         })
 
     async def rescan(self,*args):
