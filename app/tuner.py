@@ -156,9 +156,7 @@ class Tuner:
             'lineup_nstreams':len(self.data.lineup) if self.data.lineup else 0,
             'lineup_cached':max(0,int(self.config.lineup_cache+self.data.last_rescan-time.time())),
             'xmltv_channels':len(self.data.xmltv_cache['channels']) if self.data.xmltv_cache else 0,
-            'xmltv_programs': len(
-                
-                self.data.xmltv_cache['programs']) if self.data.xmltv_cache else 0
+            'xmltv_programs': len(self.data.xmltv_cache['programs']) if self.data.xmltv_cache else 0
         })
 
     async def rescan(self,*args):
