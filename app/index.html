@@ -2,43 +2,43 @@
     <head>
         <title>tuner</title>
         <style>
-            body{font-family:monospace}
-            th{text-align:left}
-            /* Style the tab */
-            .tab {
-            overflow: hidden;
-            border: 1px solid #ccc;
-            background-color: #f1f1f1;
+            @media (prefers-color-scheme: dark) {
+                a {color: #ccc;} a:visited{color: #ccc;}
+                body {background-color: #111; color: #ccc;}
+                input { background-color: #333; color: #fff; border: 1px solid #444;}
+                select { background-color: #333; color: #fff; border: 1px solid #444;}
+                button {background-color: #222; color: #ccc;}
+                button:hover {background-color: #444;}
+                .tab {border: 1px solid #333; background-color: #222; color: #ccc;}
+                .tab button:hover {background-color: #444;}
+                .tab button.active {background-color: #555;}
+                .tabcontent {border: 1px solid #333;}
             }
-
-            /* Style the buttons that are used to open the tab content */
+            @media (prefers-color-scheme: light) {
+                a{color: #000;} a:visited{color: #000;} 
+                button {background-color: #eee;}
+                button:hover {background-color: #ddd; }
+                .tab {border: 1px solid #ccc; background-color: #eee; color: #000;}
+                .tab button:hover {background-color: #ddd;}
+                .tab button.active {background-color: #ccc;}
+                .tabcontent {border: 1px solid #ccc;}
+            }
+            body {font-family:monospace;}
+            th {text-align:left;}
+            button {
+                font-family:monospace;
+                border: none;
+                outline: none;
+            }
+            .tab {overflow: hidden;}
             .tab button {
-            font-family:monospace;
-            background-color: inherit;
-            float: left;
-            border: none;
-            outline: none;
-            cursor: pointer;
-            padding: 14px 16px;
-            transition: 0.3s;
+                padding: 14px 16px;
+                float: left;
             }
-
-            /* Change background color of buttons on hover */
-            .tab button:hover {
-            background-color: #ddd;
-            }
-
-            /* Create an active/current tablink class */
-            .tab button.active {
-            background-color: #ccc;
-            }
-
-            /* Style the tab content */
             .tabcontent {
-            display: none;
-            padding: 6px 12px;
-            border: 1px solid #ccc;
-            border-top: none;
+                display: none;
+                padding: 6px 12px;
+                border-top: none;
             }
         </style>
         <script>
@@ -280,13 +280,15 @@
             }
 
             async function updateFilter(filter_type,filter_text,remove) {
-                params=remove?{'remove':true}:{}
-                params[filter_type]=UPPER?filter_text.toUpperCase():filter_text
-                await fetch('/config',{
-                    method:'POST',
-                    body: new URLSearchParams(params)
-                })
-                load_lineup()
+                if (filter_text) {
+                    params=remove?{'remove':true}:{}
+                    params[filter_type]=UPPER?filter_text.toUpperCase():filter_text
+                    await fetch('/config',{
+                        method:'POST',
+                        body: new URLSearchParams(params)
+                    })
+                    load_lineup()
+                }
             }
 
             async function sourceLineup(source) {
